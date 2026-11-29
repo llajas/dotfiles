@@ -207,9 +207,8 @@
 ".local/bin/onefetch":
   type: "archive-file"
   url: "https://github.com/o2sh/onefetch/releases/download/{{ template "get-github-latest-version" list "o2sh/onefetch" }}/onefetch-{{ if eq .chezmoi.os "darwin" }}mac{{ else }}linux{{ end }}.tar.gz"
-  path: "onefetch"
+  path: "./onefetch"
   executable: true
-  stripComponents: 1
   refreshPeriod: "168h"
 {{ end }}
 ".docker/cli-plugins/docker-buildx":
@@ -252,6 +251,14 @@
   path: "opencode"
   executable: true
   refreshPeriod: "168h"
+{{ if or (and (eq .chezmoi.os "linux") (or (eq .chezmoi.arch "amd64") (eq .chezmoi.arch "arm64"))) (and (eq .chezmoi.os "darwin") (eq .chezmoi.arch "arm64")) }}
+".local/bin/openshell":
+  type: "archive-file"
+  url: "https://github.com/ai-openshell/openshell/releases/download/v{{ template "get-github-latest-version" list "ai-openshell/openshell" }}/openshell-{{ if eq .chezmoi.os "darwin" }}aarch64-apple-darwin{{ else }}{{ $archLinuxGnu }}-unknown-linux-musl{{ end }}.tar.gz"
+  path: "openshell"
+  executable: true
+  refreshPeriod: "168h"
+{{ end }}
 ".local/bin/tea":
   type: "file"
   url: "https://gitea.com/gitea/tea/releases/download/v{{ template "get-gitea-tea-latest-version" . }}/tea-{{ template "get-gitea-tea-latest-version" . }}-{{ $osNative }}-{{ $archNative }}"
