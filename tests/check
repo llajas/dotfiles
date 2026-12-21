@@ -19,7 +19,21 @@ case "$1" in
   completion) exit 0;;
   signin) printf '%s\n' personal-test; exit 0;;
   vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}" && test "${OP_SESSION-}" = personal-test; exit;;
-  item) test "${OP_SESSION-}" = personal-test || exit 6; echo account-field; exit 0;;
+  item)
+    if [ -z "${OP_CONNECT_HOST-}" ]; then
+      test "${OP_SESSION-}" = personal-test || exit 6; echo account-field; exit 0
+    fi
+    test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32
+    test "$2 $4 $5 $6 $7" = 'get --vault dotfiles --format json' || exit 35
+    [ "${DENY-}" != yes ] || exit 42
+    case "$3" in
+      df-opencode) url=https://attach.invalid;;
+      df-argocd|df-gitea|df-woodpecker|df-plex) url=https://tool.invalid;;
+      *) exit 36;;
+    esac
+    if [ -n "${ITEM_JSON-}" ]; then printf '%s\n' "$ITEM_JSON"; exit 0; fi
+    printf '{"urls":[{"href":"https://secondary.invalid"},{"primary":true,"href":"%s"}]}\n' "$url"
+    exit 0;;
   account) echo '[{"account_uuid":"fixture","user_uuid":"fixture"}]'; exit 0;;
   document) printf 'test document\n' > "$5"; exit 0;;
   read) test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32;;
@@ -27,10 +41,8 @@ case "$1" in
 esac
 [ "${DENY-}" != yes ] || exit 42
 case "$2" in
-  op://dotfiles/*/website) echo https://attach.invalid;;
   op://dotfiles/*/username) echo client;;
   op://dotfiles/*/password) echo 'test password';;
-  op://dotfiles/*/url) echo https://tool.invalid;;
   op://dotfiles/*/apiKey|op://dotfiles/*/token) echo example;;
   *) exit 34;;
 esac
@@ -62,6 +74,9 @@ chmod 644 "$p/token"
 check permissions 'if opConnect read op://dotfiles/test/token; then exit 1; fi'
 chmod 600 "$p/token"
 check outage 'export DENY=yes; rc=0; opConnect read op://dotfiles/test/token || rc=$?; [[ $rc == 42 ]]'
+check primary_website '[[ $(toolField o77nae5rh26yred43jvsaxn2ba url) == https://tool.invalid ]]'
+ITEM_JSON='{"fields":[{"label":"url","value":"https://custom.invalid"}]}' check custom_url '[[ $(toolField o77nae5rh26yred43jvsaxn2ba url) == https://custom.invalid ]]'
+ITEM_JSON='{"urls":[{"primary":true,"href":"https://a.invalid"},{"primary":true,"href":"https://b.invalid"}]}' check ambiguous_website 'if toolField o77nae5rh26yred43jvsaxn2ba url >/dev/null 2>&1; then exit 1; fi'
 mkdir -p "$HOME/.config/dotfiles"
 printf '%s\n' 'NAS_ADDRESS=nas.invalid' 'DOCKER_HOST=ssh://fixture@nas.invalid' 'LIBVIRT_DEFAULT_URI=qemu+ssh://fixture@vm.invalid/system?sshauth=agent' 'UNEXPECTED=bad' > "$HOME/.config/dotfiles/endpoints"
 : > "$HOME/calls"
@@ -84,12 +99,12 @@ for bin in argocd curl; do
 done
 deny_tool() {
   rm -f "$HOME/tool-started"; : > "$HOME/calls"
-  check "$1" "source ~/.dotfiles/functions/$1.zsh; export DENY=yes; if $2 >/dev/null 2>&1; then exit 1; fi; [[ ! -e \$HOME/tool-started && \$(<\$HOME/calls) == read ]]"
+  check "$1" "source ~/.dotfiles/functions/$1.zsh; export DENY=yes; if $2 >/dev/null 2>&1; then exit 1; fi; [[ ! -e \$HOME/tool-started && \$(<\$HOME/calls) == $3 ]]"
 }
-deny_tool argoLogin 'argoLogin'
-deny_tool newGiteaRepo 'create_repo_and_setup_git fixture test true'
-deny_tool plex 'plex_streams'
-deny_tool woodpeckerCi 'wp-enable-repo owner/repo'
+deny_tool argoLogin 'argoLogin' read
+deny_tool newGiteaRepo 'create_repo_and_setup_git fixture test true' item
+deny_tool plex 'plex_streams' item
+deny_tool woodpeckerCi 'wp-enable-repo owner/repo' item
 : > "$HOME/calls"
 check gitea_failure 'source ~/.dotfiles/functions/newGiteaRepo.zsh; if create_repo_and_setup_git fixture description true >/dev/null; then exit 1; fi'
 check service_failure 'source ~/.dotfiles/functions/plex.zsh; if plex_streams >/dev/null; then exit 1; fi'
