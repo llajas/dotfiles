@@ -5,7 +5,7 @@ export HOME="$HOME/enrollment"
 mkdir -p "$HOME"/{src,bin,.config/op}
 export PATH="$HOME/bin:$PATH"
 cp .chezmoidata.yaml "$HOME/src/"
-hook=run_after_04_enroll_connect.sh.tmpl
+hook=run_after_04_enroll_automation.sh
 if [[ -f $hook ]]; then cp "$hook" "$HOME/src/"; fi
 cat > "$HOME/bin/hostname" <<'SH'
 #!/bin/sh
@@ -13,57 +13,56 @@ echo "${MACHINE:-mt-silver}"
 SH
 cat > "$HOME/bin/op" <<'SH'
 #!/bin/sh
-echo op >> "$HOME/log"
-[ "$*" = 'item get 3xxccalvww4zkmnyywxznyxwbe --fields label=credential --reveal' ] || exit 8
-[ "${OP_SESSION-}" = personal-test ] || exit 9
-printf '%s\n' "${VALUE-fixture}"
-SH
-cat > "$HOME/bin/curl" <<'SH'
-#!/bin/sh
 set -eu
-echo curl >> "$HOME/log"
-case "$*" in *fixture*|*personal-test*) exit 10;; esac
-[ "$1" = -q ] && [ "$2" = -fsS ] && [ "$3" = --max-time ] && [ "$4" = 10 ] || exit 11
-[ "$5 $6 $7 $8 $9" = '--header @- --output vaults --write-out' ] || exit 12
-[ "${10}" = '%{http_code}' ] && [ "${11}" = 'https://connect.invalid/v1/vaults' ] || exit 13
-scheme=Bearer
-[ "$(cat)" = "Authorization: $scheme fixture" ] || exit 14
-printf '%s' "$VAULTS" > vaults
-printf '%s' "${STATUS:-200}"
+case "$1" in
+  item)
+    echo personal >> "$HOME/log"
+    [ "$*" = 'item get aaaaaaaaaaaaaaaaaaaaaaaaaa --fields label=credential --reveal --cache=false' ] || exit 8
+    [ "${OP_SESSION_fixture-}" = personal-test ] || exit 9
+    printf '%s\n' "${VALUE-ops_fixture}";;
+  vault)
+    echo automation >> "$HOME/log"
+    [ "$*" = 'vault list --format=json --cache=false' ] || exit 10
+    [ "${OP_SERVICE_ACCOUNT_TOKEN-}" = ops_fixture ] || exit 11
+    [ -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_ACCOUNT-}${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-}" ] || exit 12
+    printf '%s' "$VAULTS"
+    exit "${STATUS:-0}";;
+  *) exit 13;;
+esac
 SH
 chmod +x "$HOME/bin/"*
-export VAULTS='[{"name":"dotfiles"}]' OP_SESSION=personal-test
-p="$HOME/.config/op/dotfiles"
+export VAULTS='[{"name":"homelab"},{"name":"dotfiles"}]' OP_SESSION_fixture=personal-test OP_ACCOUNT=test
+p="$HOME/.config/op/automation"
 apply() { chezmoi -S "$HOME/src" apply "$@" > "$HOME/out" 2>&1; }
 apply
-export DOTFILES_CONNECT_HOST=https://connect.invalid
+export DOTFILES_AUTOMATION_ITEM=aaaaaaaaaaaaaaaaaaaaaaaaaa
 MACHINE=another apply
 apply --dry-run
 [[ ! -e $p && ! -e $HOME/log ]] || exit 1
 reject() {
   if apply; then echo "FAIL accepted $1"; exit 1; fi
   [[ ! -e $p ]] && ! compgen -G "$HOME/.config/op/.enroll.*" >/dev/null || exit 1
-  if grep -q fixture "$HOME/out"; then exit 1; fi
+  if grep -q ops_fixture "$HOME/out"; then exit 1; fi
 }
-DOTFILES_CONNECT_HOST=http://connect.invalid reject http
-DOTFILES_CONNECT_HOST=https://connect.invalid:65536 reject port
-OP_CONNECT_TOKEN=other reject automation
+DOTFILES_AUTOMATION_ITEM=--help reject invalid-id
+OP_CONNECT_TOKEN=other reject connect
+OP_SERVICE_ACCOUNT_TOKEN=other reject service
 [[ ! -e $HOME/log ]]
-OP_SESSION= reject signed-out
+OP_SESSION_fixture= reject signed-out
 VALUE= reject empty
-VALUE='bad token' reject whitespace
-STATUS=302 reject redirect
-VAULTS='[{"name":"dotfiles"},{"name":"homelab"}]' reject extra-vault
-VAULTS='[{"name":"homelab"}] [{"name":"dotfiles"}]' reject multiple-responses
+VALUE='ops_bad token' reject whitespace
+STATUS=42 reject denied
+VAULTS='[{"name":"homelab"}]' reject missing-vault
+VAULTS='[{"name":"dotfiles"},{"name":"homelab"},{"name":"other"}]' reject extra-vault
+VAULTS="$VAULTS$VAULTS" reject multiple-responses
 : > "$HOME/log"
 echo 'PASS enrollment guards'
 apply || { cat "$HOME/out"; exit 1; }
-[[ -s $p/token ]] || { echo 'FAIL chezmoi did not enroll mt-silver'; exit 1; }
-[[ $(<"$p/token") == fixture && $(<"$p/host") == "$DOTFILES_CONNECT_HOST" ]]
-[[ $(stat -c %a "$p" "$p/host" "$p/token") == $'700\n600\n600' ]]
-! grep -q fixture "$HOME/out" || exit 1
+[[ -s $p/token && $(<"$p/token") == ops_fixture ]]
+[[ $(stat -c %a "$p" "$p/token") == $'700\n600' ]]
+! grep -q ops_fixture "$HOME/out" || exit 1
 apply --source-path "$HOME/src/$hook"
-[[ $(<"$HOME/log") == $'op\ncurl' ]]
+[[ $(<"$HOME/log") == $'personal\nautomation' ]]
 mv "$p" "$HOME/saved"
 ln -s "$HOME/saved" "$p"
 if apply; then exit 1; fi
@@ -71,9 +70,8 @@ unlink "$p"
 mkdir "$p"
 if apply; then exit 1; fi
 rmdir "$p"
-[[ $(<"$HOME/log") == $'op\ncurl' ]]
+[[ $(<"$HOME/log") == $'personal\nautomation' ]]
 apply --source-path "$HOME/src/$hook"
 cmp "$HOME/saved/token" "$p/token"
-cmp "$HOME/saved/host" "$p/host"
-[[ $(<"$HOME/log") == $'op\ncurl\nop\ncurl' ]]
+[[ $(<"$HOME/log") == $'personal\nautomation\npersonal\nautomation' ]]
 echo 'PASS enroll, replay, refuse partial state and recover missing directory'

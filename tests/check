@@ -15,6 +15,9 @@ cat > "$HOME/bin/op" <<'SH'
 #!/bin/sh
 set -eu
 printf '%s\n' "$1" >> "$HOME/calls"
+require_auto() {
+  test "${OP_SERVICE_ACCOUNT_TOKEN-}" = ops_fixture && test -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_SESSION_old-}${OP_ACCOUNT-}${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-}" || exit 32
+}
 case "$1" in
   completion) exit 0;;
   signin)
@@ -26,12 +29,16 @@ case "$1" in
       *) exit 2;;
     esac
     exit 0;;
-  vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}" && test "${OP_SESSION_fixture-}" = personal-test; exit;;
+  vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}${OP_SERVICE_ACCOUNT_TOKEN-}" && test "${OP_SESSION_fixture-}" = personal-test; exit;;
   item)
-    if [ -z "${OP_CONNECT_HOST-}" ]; then
+    if [ -z "${OP_SERVICE_ACCOUNT_TOKEN-}" ]; then
       test "${OP_SESSION_fixture-}" = personal-test || exit 6; echo account-field; exit 0
     fi
-    test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32
+    require_auto
+    if [ "$2" = create ]; then
+      [ "$*" = 'item create --vault homelab -' ] && [ "$(cat)" = '{}' ] || exit 38
+      exit 0
+    fi
     test "$2 $4 $5 $6 $7" = 'get --vault dotfiles --format json' || exit 35
     [ "${DENY-}" != yes ] || exit 42
     case "$3" in
@@ -44,7 +51,7 @@ case "$1" in
     exit 0;;
   account) echo '[{"account_uuid":"fixture","user_uuid":"fixture"}]'; exit 0;;
   document) printf 'test document\n' > "$5"; exit 0;;
-  read) test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32;;
+  read) require_auto;;
   *) exit 33;;
 esac
 [ "${DENY-}" != yes ] || exit 42
@@ -74,17 +81,36 @@ check account '[[ ! -s $HOME/calls && ! -d $HOME/.op_sessions ]] || exit 1; opLo
 check account_select 'opLogin --account other; [[ $OP_SESSION_other == other-test ]]'
 check signin_failed 'rc=0; DENY=yes opLogin || rc=$?; [[ $rc == 42 && -z ${OP_SESSION_fixture-} ]]'
 check signin_raw 'if opLogin --raw; then exit 1; fi; [[ -z ${OP_SESSION_fixture-}${OP_SESSION-} ]]'
-check unenrolled 'opLogin; [[ $(toolField legacy username) == account-field ]]'
-p="$HOME/.config/op/dotfiles"; mkdir -m 700 "$p"
-printf '%s\n' https://connect.invalid > "$p/host"
+cat > "$HOME/bin/hostname" <<'SH'
+#!/bin/sh
+[ "$*" = -s ] || exit 2
+printf '%s\n' "${MACHINE-workstation}"
+exit "${HOSTNAME_STATUS:-0}"
+SH
+chmod +x "$HOME/bin/hostname"
+HOST=workstation check unenrolled 'opLogin; [[ $(toolField legacy username) == account-field ]]'
+no_personal='opLogin; : > "$HOME/calls"; if toolField o77nae5rh26yred43jvsaxn2ba username >/dev/null 2>&1; then exit 1; fi; [[ ! -s $HOME/calls ]]'
+HOST=workstation MACHINE=mt-silver check bastion "$no_personal"
+HOST=workstation HOSTNAME_STATUS=1 check hostname_failure "$no_personal"
+HOST=workstation MACHINE='' check hostname_empty "$no_personal"
+mkdir -m 700 "$HOME/.config/op/dotfiles"
+HOST=workstation check legacy "$no_personal"
+p="$HOME/.config/op/automation"; mkdir -m 700 "$p"
 : > "$HOME/calls"
-check missing '(( $+functions[opConnect] )) || exit 1; if opConnect read op://dotfiles/test/token; then exit 1; fi; [[ ! -s $HOME/calls ]]'
-printf '%s\n' fixture > "$p/token"
-check isolation 'opLogin; export OP_SESSION_old=old OP_SERVICE_ACCOUNT_TOKEN=other; [[ $(opConnect read op://dotfiles/test/token) == example ]] || exit 1; [[ $OP_SESSION_old == old && $OP_SERVICE_ACCOUNT_TOKEN == other && -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-} ]] || exit 1; unset OP_SERVICE_ACCOUNT_TOKEN; command op vault list'
+check missing '(( $+functions[opAuto] && ! $+functions[opConnect] )) || exit 1; if opAuto read op://dotfiles/test/token; then exit 1; fi; [[ ! -s $HOME/calls ]]'
+printf '%s\n' ops_fixture > "$p/token"
+check isolation 'opLogin; export OP_SESSION_old=old OP_ACCOUNT=other OP_CONNECT_HOST=https://connect.invalid OP_CONNECT_TOKEN=old; [[ $(opAuto read op://dotfiles/test/token) == example ]] || exit 1; [[ $OP_SESSION_old == old && $OP_ACCOUNT == other && $OP_CONNECT_TOKEN == old && -z ${OP_SERVICE_ACCOUNT_TOKEN-} ]] || exit 1; unset OP_CONNECT_HOST OP_CONNECT_TOKEN; command op vault list'
+check create 'print -r -- "{}" | opAuto item create --vault homelab -; [[ -z ${OP_SERVICE_ACCOUNT_TOKEN-} ]]'
 chmod 644 "$p/token"
-check permissions 'if opConnect read op://dotfiles/test/token; then exit 1; fi'
+check permissions 'if opAuto read op://dotfiles/test/token; then exit 1; fi'
 chmod 600 "$p/token"
-check outage 'export DENY=yes; rc=0; opConnect read op://dotfiles/test/token || rc=$?; [[ $rc == 42 ]]'
+mv "$p/token" "$p/saved"; ln -s saved "$p/token"
+check symlink 'if opAuto read op://dotfiles/test/token; then exit 1; fi'
+unlink "$p/token"; mv "$p/saved" "$p/token"
+mv "$HOME/.config/op" "$HOME/op-real"; ln -s "$HOME/op-real" "$HOME/.config/op"
+check symlink_parent 'if opAuto read op://dotfiles/test/token; then exit 1; fi'
+unlink "$HOME/.config/op"; mv "$HOME/op-real" "$HOME/.config/op"
+check outage 'opLogin; export DENY=yes; rc=0; opAuto read op://dotfiles/test/token || rc=$?; [[ $rc == 42 ]] || exit 1; if toolField o77nae5rh26yred43jvsaxn2ba username >/dev/null 2>&1; then exit 1; fi; command op vault list'
 check primary_website '[[ $(toolField o77nae5rh26yred43jvsaxn2ba url) == https://tool.invalid ]]'
 ITEM_JSON='{"fields":[{"label":"url","value":"https://custom.invalid"}]}' check custom_url '[[ $(toolField o77nae5rh26yred43jvsaxn2ba url) == https://custom.invalid ]]'
 ITEM_JSON='{"urls":[{"primary":true,"href":"https://a.invalid"},{"primary":true,"href":"https://b.invalid"}]}' check ambiguous_website 'if toolField o77nae5rh26yred43jvsaxn2ba url >/dev/null 2>&1; then exit 1; fi'
@@ -97,7 +123,7 @@ cat > "$HOME/bin/opencode" <<'SH'
 #!/bin/sh
 set -eu
 test "$1" = attach && test "$2" = https://attach.invalid && test "$3" = --dir && test "$4" = '/workspace/ghq/repo name' && test "$5" = -c || exit 21
-test "$OPENCODE_SERVER_USERNAME" = client && test "$OPENCODE_SERVER_PASSWORD" = 'test password' && test -z "${OP_CONNECT_TOKEN-}${OP_SESSION-}${OP_SESSION_old-}${GRAFANA_MCP_TOKEN-}" || exit 22
+test "$OPENCODE_SERVER_USERNAME" = client && test "$OPENCODE_SERVER_PASSWORD" = 'test password' && test -z "${OP_SERVICE_ACCOUNT_TOKEN-}${OP_CONNECT_TOKEN-}${OP_SESSION-}${OP_SESSION_old-}${GRAFANA_MCP_TOKEN-}" || exit 22
 touch "$HOME/attached"
 exit 17
 SH
@@ -169,7 +195,7 @@ printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/chezmoi"; chmod +x "$HOME/bin/chezmoi"
 rm -f "$HOME/.kube/kubeconfig.yaml" "$p/token"
 for pass in 1 2; do
   : > "$HOME/calls"
-  timeout 10 zsh -fic 'source ~/.zshrc; (( $+functions[opLogin] && $+functions[opFind] )) && [[ -z ${OP_SESSION-}${OP_CONNECT_TOKEN-}${OPENAI_KEY-}${GRAFANA_MCP_TOKEN-}${OPENCODE_SERVER_PASSWORD-} && $NAS_ADDRESS == nas.invalid ]]' </dev/null
+  timeout 10 zsh -fic 'source ~/.zshrc; (( $+functions[opLogin] && $+functions[opFind] )) && [[ -z ${OP_SESSION-}${OP_SERVICE_ACCOUNT_TOKEN-}${OP_CONNECT_TOKEN-}${OPENAI_KEY-}${GRAFANA_MCP_TOKEN-}${OPENCODE_SERVER_PASSWORD-} && $NAS_ADDRESS == nas.invalid ]]' </dev/null
   if grep -qv '^completion$' "$HOME/calls"; then echo 'FAIL startup'; exit 1; fi
 done
 echo 'PASS startup'
