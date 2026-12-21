@@ -48,27 +48,24 @@ _clearOpAuth() {
   for n in ${(k)parameters[(I)OP_SESSION_*]}; do unset "$n"; done
 }
 
-opConnect() (
+opAuto() (
   emulate -L zsh
   unsetopt xtrace
-  local dir=$HOME/.config/op/dotfiles f
+  local dir=$HOME/.config/op/automation token
+  [[ ! -L $HOME/.config/op && -O $HOME/.config/op ]] || return 1
   local -A st
   zmodload zsh/stat || return 1
   [[ -d $dir && ! -L $dir && -O $dir ]] || return 1
   zstat -H st -- "$dir" || return 1
   (( (st[mode] & 8#777) == 8#700 )) || return 1
-  for f in "$dir/host" "$dir/token"; do
-    [[ -f $f && ! -L $f && -O $f && -r $f && -s $f ]] || return 1
-    zstat -H st -- "$f" || return 1
-    (( (st[mode] & 8#777) == 8#600 )) || return 1
-  done
+  local f=$dir/token
+  [[ -f $f && ! -L $f && -O $f && -r $f && -s $f ]] || return 1
+  zstat -H st -- "$f" || return 1
+  (( (st[mode] & 8#777) == 8#600 )) || return 1
   _clearOpAuth || return 1
-  local host token
-  host=$(<"$dir/host") || return 1
-  token=$(<"$dir/token") || return 1
-  setopt extendedglob
-  [[ $host == https://[a-zA-Z0-9.-]##(:<1-65535>|)(/|) && -n $token && $token != *[[:space:]]* ]] || return 1
-  export OP_CONNECT_HOST="$host" OP_CONNECT_TOKEN="$token"
+  token=$(<"$f") || return 1
+  [[ $token == ops_?* && $token != *[[:space:]]* ]] || return 1
+  export OP_SERVICE_ACCOUNT_TOKEN="$token"
   command op "$@"
 )
 
@@ -76,7 +73,11 @@ toolField() {
   emulate -L zsh
   unsetopt xtrace
   local id=$1 field=$2 item value
-  if [[ -e $HOME/.config/op/dotfiles || -L $HOME/.config/op/dotfiles ]]; then
+  # Never fall back to personal credentials on the bastion or during migration.
+  local base=$HOME/.config/op short_host
+  short_host=$(command hostname -s) || return 1
+  [[ -n $short_host ]] || return 1
+  if [[ $short_host == mt-silver || -e $base/automation || -L $base/automation || -e $base/dotfiles || -L $base/dotfiles ]]; then
     case $id in
       '{{ .opIds.opencodeServer.uuid }}') item='{{ .dotfilesItems.opencodeServer }}' ;;
       '{{ .opIds.argocd.uuid }}') item='{{ .dotfilesItems.argocd }}' ;;
@@ -89,14 +90,14 @@ toolField() {
     if [[ $field == url || $field == website ]]; then
       # 1Password stores the built-in Website outside the secret-reference fields.
       setopt pipefail
-      value=$(opConnect item get "$item" --vault dotfiles --format json | jq -er --arg field "$field" '
+      value=$(opAuto item get "$item" --vault dotfiles --format json | jq -er --arg field "$field" '
         if (.urls | length) > 0 then [.urls[] | select(.primary == true) | .href]
         else [.fields[]? | select(.label == $field) | .value] end
         | select(length == 1) | .[0] | select(type == "string")')
     else
-      value=$(opConnect read "op://dotfiles/$item/$field")
+      value=$(opAuto read "op://dotfiles/$item/$field")
     fi || {
-      print -u2 "Cannot read $item via Connect. Check enrollment and vault access."
+      print -u2 "Cannot read $item via opAuto. Check enrollment and vault access."
       return 1
     }
   elif [[ $field == url ]]; then

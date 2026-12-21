@@ -16,21 +16,23 @@ There is a major split in how software is installed and managed in this repo:
 
 ## 1Password Integration
 
-Shell startup does not sign in or download secrets. `op` is the native personal CLI. Run `opLogin` in a private terminal when needed, then `op signout` when done. Never set global Connect variables or use a personal session in an agent pane. `opFind` uses your personal session.
+Shell startup does not sign in or download secrets. `op` is the native personal CLI. Run `opLogin` in a private terminal when needed, then `op signout` when done. Never set global automation variables or use a personal session in an agent pane. `opFind` uses your personal session.
 
 Keep non-secret NAS_ADDRESS, DOCKER_HOST and LIBVIRT_DEFAULT_URI in ~/.config/dotfiles/endpoints (one literal NAME=value per line, no quotes or export, directory 0700, file 0600). Never commit the file. Verify Docker and libvirt targets before writes.
 
-On an enrolled machine ~/.config/op/dotfiles/ (0700) contains host (verified HTTPS origin) and token (read-only dotfiles access), both 0600. Do not reuse the cluster token. Missing or denied reads on an enrolled machine fail without account fallback. Unenrolled machines use the personal account for tool reads. Rotate by testing a replacement, then revoking the old token.
+### One-time service account enrollment on mt-silver
 
-### One-time Connect enrollment on mt-silver
+Create `mt-silver-automation` with **read** on `dotfiles` and **read/write** on `homelab` only. Disable sharing and vault creation. Save the token in a concealed `credential` field in Personal. Any process running as your user can read the installed token and change homelab secrets. Keep the Kubernetes operator's Connect credentials separate.
 
-Keep the seed only in Personal. Verify in 1Password that the token grants READ only on `dotfiles`. The item UUID and default field label (`credential`) are in `.chezmoidata.yaml`. In a private signed-in shell, supply the trusted Connect HTTPS origin only for the first apply. Never pass the token itself. To run only the hook from the reviewed source:
+In a private terminal run `opLogin`, then run just the hook (replace the ID, never supply a token):
 
 ```sh
-DOTFILES_CONNECT_HOST='https://connect.example.invalid' chezmoi apply --source-path "$(chezmoi source-path)/run_after_04_enroll_connect.sh.tmpl"
+DOTFILES_AUTOMATION_ITEM='<personal-item-id>' bash "$(chezmoi source-path)/run_after_04_enroll_automation.sh"
 ```
 
-Replace the example origin. If the field label differs, prefix the command with `DOTFILES_CONNECT_FIELD='actual label'`. The same variables work with a full `chezmoi apply`. Do not export them globally. Without the origin, on other hosts, or with an existing complete enrollment, the hook makes no requests. A failed or skipped attempt can be retried because the hook checks files rather than chezmoi's `run_once` history. Partial or unsafe installations are not overwritten. A successful first run verifies that Connect lists only `dotfiles`, then installs both files together. Listing vaults does not verify read-only permissions. Run `op signout` after bootstrap. Once the shell changes are applied, check `opConnect read op://dotfiles/df-opencode/username >/dev/null` after provisioning that item.
+The same variable opts in during `chezmoi apply`. The hook skips other hosts and complete installs. It checks the two visible vault names, not write grants, before atomically installing `~/.config/op/automation/token` (0600 in a 0700 directory). Partial installs fail closed. On rotation move the old directory aside privately, re-enroll and verify before revoking the old token.
+
+Apply only `~/.dotfiles/functions/opAll.zsh` for this migration. In a fresh pane check `opAuto vault list` and `opAuto read op://dotfiles/df-opencode/username >/dev/null`. Always pass `--vault homelab` for homelab item operations. Only `opAuto` supplies the token, in a subshell. On mt-silver, missing access never falls back to personal sign-in. Unenrolled workstations keep personal lookups. Keep the original Connect files for rollback until verified; never copy the service token into them.
 
 Use opencode-remote under ~/ghq; the cluster owns MCP configuration. Set the built-in primary Website to the HTTPS base URL on each item. No duplicate URL field is needed. The client reads df-opencode (username, password). Other on-demand items: df-argocd and df-gitea (username, password), df-woodpecker (token), df-plex (Tautulli apiKey). Provision only separately approved client credentials. Never copy whole application items.
 
@@ -44,7 +46,7 @@ files=("$HOME"/.config/opencode/opencode.json "$HOME"/.dotfiles/exports/{generic
 chezmoi --source "$PWD" apply --dry-run --exclude=scripts,externals "${files[@]}"
 ```
 
-Back up those files privately, then repeat without `--dry-run`. Start a fresh pane. Verify `whence -w op opLogin opConnect opencode-remote` and check Docker and libvirt destinations before use. To roll back, restore the saved files and previous source revision before the next apply. Revoke only the new host token if retiring enrollment. Removing the enrollment directory selects personal mode, not a disabled mode.
+Back up those files privately, then repeat without `--dry-run`. Start a fresh pane. Verify `whence -w op opLogin opAuto opencode-remote` and check Docker and libvirt destinations before use. To roll back, restore the saved files and previous source revision before the next apply. Revoke only the new host token if retiring enrollment. On mt-silver, restore the previous helper to use the old Connect enrollment.
 
 The host user can read the token. A read-only vault can contain write-capable service credentials. Check service permissions first. Argo login still passes its password as an argument and stores a CLI session. Do not provision it on an untrusted shared host.
 

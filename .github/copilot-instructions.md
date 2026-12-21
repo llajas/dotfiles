@@ -14,8 +14,8 @@
 - Use `chezmoi apply --dry-run` or `chezmoi diff` before applying changes so chezmoi templates render safely.
 
 ## Secrets & 1Password
-- Use `toolField` for approved on-demand tool reads and account helpers for personal bootstrap. Never select Connect at render time or export secrets during shell startup.
-- Keep `~/.config/op/dotfiles` at 0700 and its `host` and `token` files at 0600. Never commit credentials or private endpoint values.
+- Use `toolField` for approved on-demand tool reads and account helpers for personal bootstrap. Never select automation at render time or export secrets during shell startup.
+- Keep `~/.config/op/automation` at 0700 and its `token` file at 0600. Never commit credentials or private endpoint values.
 - Run `bash tests/check` for offline checks before a scoped apply.
 
 ## Shell Environment
