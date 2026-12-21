@@ -10,6 +10,7 @@ umask 077
 mkdir -p "$HOME"/{bin,src,.config/op,.dotfiles/{functions,exports,aliases,autocompletion,init},.oh-my-zsh,ghq/'repo name'}
 export PATH="$HOME/bin:$PATH"
 cp .chezmoidata.yaml "$HOME/src/"
+bash tests/enroll
 cat > "$HOME/bin/op" <<'SH'
 #!/bin/sh
 set -eu

@@ -1,4 +1,8 @@
 opIds:
+  # Personal item for the mt-silver bootstrap only, not a Connect lookup.
+  dotfilesConnect:
+    uuid: "3xxccalvww4zkmnyywxznyxwbe"
+    key: "credential"
   # plex: Retrieve Plex API key for plex_streams function to check current streams
   plex:
     uuid: "mbvi72of2jyoxcg6pll662dpwe"

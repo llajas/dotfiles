@@ -22,6 +22,16 @@ Keep non-secret NAS_ADDRESS, DOCKER_HOST and LIBVIRT_DEFAULT_URI in ~/.config/do
 
 On an enrolled machine ~/.config/op/dotfiles/ (0700) contains host (verified HTTPS origin) and token (read-only dotfiles access), both 0600. Do not reuse the cluster token. Missing or denied reads on an enrolled machine fail without account fallback. Unenrolled machines use the personal account for tool reads. Rotate by testing a replacement, then revoking the old token.
 
+### One-time Connect enrollment on mt-silver
+
+Keep the seed only in Personal. Verify in 1Password that the token grants READ only on `dotfiles`. The item UUID and default field label (`credential`) are in `.chezmoidata.yaml`. In a private signed-in shell, supply the trusted Connect HTTPS origin only for the first apply. Never pass the token itself. To run only the hook from the reviewed source:
+
+```sh
+DOTFILES_CONNECT_HOST='https://connect.example.invalid' chezmoi apply --source-path "$(chezmoi source-path)/run_after_04_enroll_connect.sh.tmpl"
+```
+
+Replace the example origin. If the field label differs, prefix the command with `DOTFILES_CONNECT_FIELD='actual label'`. The same variables work with a full `chezmoi apply`. Do not export them globally. Without the origin, on other hosts, or with an existing complete enrollment, the hook makes no requests. A failed or skipped attempt can be retried because the hook checks files rather than chezmoi's `run_once` history. Partial or unsafe installations are not overwritten. A successful first run verifies that Connect lists only `dotfiles`, then installs both files together. Listing vaults does not verify read-only permissions. Run `op signout` after bootstrap. Once the shell changes are applied, check `opConnect read op://dotfiles/df-opencode/username >/dev/null` after provisioning that item.
+
 Use opencode-remote under ~/ghq; the cluster owns MCP configuration. The client reads df-opencode (username, password, website). Other on-demand items: df-argocd and df-gitea (username, password, url), df-woodpecker (token, url), df-plex (apiKey, url). Provision only separately approved client credentials. Never copy whole application items.
 
 After personal login, kubeSetup installs a missing default kubeconfig. miscFetch stages ~/.dotfiles/misc.zsh.review for private review. Only after approval, install it with `ln ~/.dotfiles/misc.zsh.review ~/.dotfiles/misc.zsh` if the destination is absent. Run `atuinSetup` manually for initial history setup. Run `bash tests/check` from the source tree for offline tests.
