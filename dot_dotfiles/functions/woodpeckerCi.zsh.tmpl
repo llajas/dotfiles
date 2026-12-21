@@ -19,30 +19,17 @@
 
 wp-enable-repo() {
   emulate -L zsh
+  unsetopt xtrace
   set -o pipefail
 
   # ---- defaults / creds ----
   local opi="{{ .opIds.woodpecker.uuid }}"
   local url="${WOODPECKER_URL:-}"
+  local default_url=$url
   local token="${WOODPECKER_TOKEN:-}"
   local mode="auto" # auto|name|full
   local query=""
   local all="true"
-
-  # Prefer your 1Password helpers for defaults if env not set
-  if [[ -z "$url" ]]; then
-    if command -v opUrl >/dev/null 2>&1; then
-      url="$(opUrl "$opi" 2>/dev/null || true)"
-    fi
-  fi
-  if [[ -z "$token" ]]; then
-    if command -v creds >/dev/null 2>&1; then
-      token="$(creds "$opi" "{{ .opIds.woodpecker.key }}" 2>/dev/null || true)"
-    fi
-  fi
-  if [[ -z "$url" ]]; then
-    url="https://ci.your.domain"
-  fi
 
   # ---- helper: detect repo from git remote ----
   _wp_detect_repo_query() {
@@ -100,11 +87,11 @@ wp-enable-repo() {
   }
 
   # ---- args ----
-  local OPTIND opt
+  local OPTIND opt explicit_token=no
   while getopts ":u:t:n:f:h" opt; do
     case "$opt" in
       u) url="$OPTARG" ;;
-      t) token="$OPTARG" ;;
+      t) token="$OPTARG"; explicit_token=yes ;;
       n) mode="name"; query="$OPTARG" ;;
       f) mode="full"; query="$OPTARG" ;;
       h)
@@ -133,6 +120,22 @@ EOF
   done
   shift $((OPTIND-1))
 
+  if [[ $explicit_token == no && -n $token && -n $url && ${url%/} != ${default_url%/} ]]; then
+    echo "Provide a matching token for the new Woodpecker URL." >&2
+    return 2
+  fi
+  if [[ -n $url && -z $token ]]; then
+    local trusted_url
+    trusted_url=$(toolField "$opi" url) || return 1
+    [[ ${url%/} == ${trusted_url%/} ]] || return 2
+  fi
+  if [[ -z $url ]]; then
+    url=$(toolField "$opi" url) || return 1
+  fi
+  if [[ -z $token ]]; then
+    token=$(toolField "$opi" '{{ .opIds.woodpecker.key }}') || return 1
+  fi
+
   # If no query provided by flags or args, auto-detect from git
   if [[ -z "$query" ]]; then
     if [[ $# -ge 1 ]]; then
@@ -157,18 +160,18 @@ EOF
     echo "curl is required. Install curl and retry." >&2
     return 2
   fi
-  if [[ -z "$token" ]]; then
-    echo "Missing token. Set WOODPECKER_TOKEN, pass -t, or ensure creds() returns it." >&2
+  if [[ -z $token || $token == *[[:space:]]* || $url != https://* || $url == *[[:space:]]* || $url == *[{}\[\]]* ]]; then
+    echo "Invalid Woodpecker URL or token." >&2
     return 2
   fi
 
   # ---- fetch repos ----
   local repos_json
   repos_json="$(
-    curl -fsS -X GET \
+    curl -qfsS -X GET \
       "${url%/}/api/user/repos?all=${all}" \
       -H "accept: application/json" \
-      -H "Authorization: Bearer ${token}" \
+      -H @- <<< "Authorization: Bearer ${token}" \
     || true
   )"
   if [[ -z "$repos_json" ]]; then
@@ -177,8 +180,6 @@ EOF
   fi
   if ! echo "$repos_json" | jq -e . >/dev/null 2>&1; then
     echo "Woodpecker returned non-JSON (or jq couldn't parse it)." >&2
-    echo "Raw response (first 400 chars):" >&2
-    echo "${repos_json:0:400}" >&2
     return 1
   fi
 
@@ -251,14 +252,13 @@ EOF
     return 0
   fi
 
-  if ! curl -fsS -X POST \
+  if ! curl -qfsS -X POST \
       "${url%/}/api/repos?forge_remote_id=${forge_remote_id}" \
       -H "accept: application/json" \
-      -H "Authorization: Bearer ${token}" >/dev/null; then
+      -H @- <<< "Authorization: Bearer ${token}" >/dev/null; then
     echo "Activation failed for ${full_name} (forge_remote_id=${forge_remote_id})." >&2
     return 1
   fi
 
   echo "Activated: ${full_name} (forge_remote_id=${forge_remote_id})"
 }
-

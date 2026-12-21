@@ -8,40 +8,6 @@
     "opencode-openai-codex-auth",
     "oh-my-openagent@latest"
   ],
-  "mcp": {
-    "kubernetes": {
-      "type": "remote",
-      "url": "{env:KUBERNETES_MCP_URL}",
-      "enabled": true,
-      "timeout": 5000
-    },
-    "kubernetes-rohit": {
-      "type": "remote",
-      "url": "{env:KUBERNETES_ROHIT_MCP_URL}",
-      "enabled": false,
-      "timeout": 5000
-    },
-    "grafana": {
-      "type": "remote",
-      "url": "{env:GRAFANA_MCP_URL}",
-      "enabled": true,
-      "oauth": false,
-      "headers": {
-        "Authorization": "Bearer {env:GRAFANA_MCP_TOKEN}"
-      },
-      "timeout": 5000
-    },
-    "tmux": {
-      "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "tmux-mcp"
-      ],
-      "enabled": true,
-      "timeout": 5000
-    }
-  },
   "provider": {
     "google": {
       "name": "Google",

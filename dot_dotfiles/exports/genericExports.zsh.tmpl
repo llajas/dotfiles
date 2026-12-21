@@ -1,12 +1,11 @@
-## ~/.dotfiles/exports/genericExports.zsh
-
-#OpenAI
-export OPENAI_KEY=$(creds "{{ .opIds.openAi.uuid }}" "{{ .opIds.openAi.key }}")
-
-export NAS_ADDRESS=$(creds "{{ .opIds.nas.uuid }}" "{{ .opIds.nas.key1}}")
-export DOCKER_HOST=$(creds "{{ .opIds.nas.uuid }}" "{{ .opIds.nas.key2}}")
-
-# Shared MCP servers (Kubernetes + Grafana)
-export KUBERNETES_MCP_URL=$(creds "{{ .opIds.grafanaMcp.uuid }}" "{{ .opIds.grafanaMcp.key1}}")
-export GRAFANA_MCP_URL=$(creds "{{ .opIds.grafanaMcp.uuid }}" "{{ .opIds.grafanaMcp.key2}}")
-export GRAFANA_MCP_TOKEN=$(creds "{{ .opIds.grafanaMcp.uuid }}" "{{ .opIds.grafanaMcp.key3}}")
+() {
+  emulate -L zsh
+  local file=$HOME/.config/dotfiles/endpoints name value
+  [[ -f $file && ! -L $file && -O $file && -r $file ]] || return 0
+  while IFS='=' read -r name value || [[ -n $name ]]; do
+    case $name in
+      NAS_ADDRESS|DOCKER_HOST|LIBVIRT_DEFAULT_URI)
+        if [[ -n $value && -z ${(P)name} ]]; then export "$name=$value"; fi ;;
+    esac
+  done < "$file"
+}

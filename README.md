@@ -16,12 +16,27 @@ There is a major split in how software is installed and managed in this repo:
 
 ## 1Password Integration
 
-This repo supports two approaches for loading secure items from 1Password, determined by chezmoi templating:
+Shell startup does not sign in or download secrets. `op` is the native personal CLI. Run `opLogin` in a private terminal when needed, then `op signout` when done. Never set global Connect variables or use a personal session in an agent pane. `opFind` uses your personal session.
 
-- If the `OP_CONNECT_HOST` environment variable is present, the repo uses 1Password Connect (service-account, non-interactive mode). Functions in `dot_dotfiles/functions/opAll.zsh.tmpl` are adapted to use the Connect API for seamless, unattended secrets access.
-- If `OP_CONNECT_HOST` is not set, the repo falls back to classic interactive mode, prompting for sign-in as needed. The same functions mutate their behavior to use the interactive CLI.
+Keep non-secret NAS_ADDRESS, DOCKER_HOST and LIBVIRT_DEFAULT_URI in ~/.config/dotfiles/endpoints (one literal NAME=value per line, no quotes or export, directory 0700, file 0600). Never commit the file. Verify Docker and libvirt targets before writes.
 
-This dual approach ensures secrets are loaded securely and conveniently, regardless of environment.
+On an enrolled machine ~/.config/op/dotfiles/ (0700) contains host (verified HTTPS origin) and token (read-only dotfiles access), both 0600. Do not reuse the cluster token. Missing or denied reads on an enrolled machine fail without account fallback. Unenrolled machines use the personal account for tool reads. Rotate by testing a replacement, then revoking the old token.
+
+Use opencode-remote under ~/ghq; the cluster owns MCP configuration. The client reads df-opencode (username, password, website). Other on-demand items: df-argocd and df-gitea (username, password, url), df-woodpecker (token, url), df-plex (apiKey, url). Provision only separately approved client credentials. Never copy whole application items.
+
+After personal login, kubeSetup installs a missing default kubeconfig. miscFetch stages ~/.dotfiles/misc.zsh.review for private review. Only after approval, install it with `ln ~/.dotfiles/misc.zsh.review ~/.dotfiles/misc.zsh` if the destination is absent. Run `atuinSetup` manually for initial history setup. Run `bash tests/check` from the source tree for offline tests.
+Before switching, save private endpoints and keep your old shell open. Use a clean worktree at the reviewed revision. Preview only the affected files (Bash):
+
+```bash
+bash tests/check
+mkdir -p "$HOME"/.config/opencode "$HOME"/.dotfiles/{exports,functions}
+files=("$HOME"/.config/opencode/opencode.json "$HOME"/.dotfiles/exports/{genericExports,libvirt,kubeContext,opencodeRemote}.zsh "$HOME"/.dotfiles/functions/{opAll,opencodeRemote,argoLogin,newGiteaRepo,plex,woodpeckerCi}.zsh)
+chezmoi --source "$PWD" apply --dry-run --exclude=scripts,externals "${files[@]}"
+```
+
+Back up those files privately, then repeat without `--dry-run`. Start a fresh pane. Verify `whence -w op opLogin opConnect opencode-remote` and check Docker and libvirt destinations before use. To roll back, restore the saved files and previous source revision before the next apply. Revoke only the new host token if retiring enrollment. Removing the enrollment directory selects personal mode, not a disabled mode.
+
+The host user can read the token. A read-only vault can contain write-capable service credentials. Check service permissions first. Argo login still passes its password as an argument and stores a CLI session. Do not provision it on an untrusted shared host.
 
 ## Atuin synchronization
 
@@ -43,10 +58,8 @@ required to decrypt history on every additional machine and cannot be recovered
 from the server. Do not add these fields to the server database item because the
 1Password operator synchronizes that entire item into Kubernetes.
 
-On a new machine, `chezmoi init --apply llajas` attempts `atuinSetup`
-automatically when 1Password is authenticated. It logs in, imports any existing
-shell history once, and synchronizes with `https://atuin.lajas.tech`. If
-1Password was unavailable during the apply, run this after signing in:
+After registration, run `opLogin` privately and then run the following command
+for initial login, one-time import and synchronization:
 
 ```bash
 atuinSetup

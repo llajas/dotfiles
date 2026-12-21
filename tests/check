@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ${1:-} != isolated || ${FIXTURE_ROOT:-} != "$HOME" || ! -f $HOME/.fixture ]]; then
+  t=$(mktemp -d); trap 'rm -rf -- "$t"' EXIT
+  touch "$t/.fixture"
+  env -i HOME="$t" FIXTURE_ROOT="$t" TMPDIR="$t" PATH="$PATH" USER=fixture TERM=dumb bash "$0" isolated
+  exit
+fi
+umask 077
+mkdir -p "$HOME"/{bin,src,.config/op,.dotfiles/{functions,exports,aliases,autocompletion,init},.oh-my-zsh,ghq/'repo name'}
+export PATH="$HOME/bin:$PATH"
+cp .chezmoidata.yaml "$HOME/src/"
+cat > "$HOME/bin/op" <<'SH'
+#!/bin/sh
+set -eu
+printf '%s\n' "$1" >> "$HOME/calls"
+case "$1" in
+  completion) exit 0;;
+  signin) printf '%s\n' personal-test; exit 0;;
+  vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}" && test "${OP_SESSION-}" = personal-test; exit;;
+  item) test "${OP_SESSION-}" = personal-test || exit 6; echo account-field; exit 0;;
+  account) echo '[{"account_uuid":"fixture","user_uuid":"fixture"}]'; exit 0;;
+  document) printf 'test document\n' > "$5"; exit 0;;
+  read) test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32;;
+  *) exit 33;;
+esac
+[ "${DENY-}" != yes ] || exit 42
+case "$2" in
+  op://dotfiles/*/website) echo https://attach.invalid;;
+  op://dotfiles/*/username) echo client;;
+  op://dotfiles/*/password) echo 'test password';;
+  op://dotfiles/*/url) echo https://tool.invalid;;
+  op://dotfiles/*/apiKey|op://dotfiles/*/token) echo example;;
+  *) exit 34;;
+esac
+SH
+chmod +x "$HOME/bin/op"
+render() { chezmoi --source "$HOME/src" execute-template < "$1" > "$2"; zsh -n "$2"; }
+for f in dot_dotfiles/{functions,exports}/*.zsh.tmpl; do
+  target=${f#dot_dotfiles/}
+  render "$f" "$HOME/.dotfiles/${target%.tmpl}"
+done
+check() {
+  if ! zsh -fe -o pipefail -c 'source ~/.dotfiles/functions/opAll.zsh; '"$2"; then
+    echo "FAIL $1"; exit 1
+  fi
+  echo "PASS $1"
+}
+jq -e 'has("mcp") == false and .provider.openai and .provider.google and (.plugin|length>0)' dot_config/opencode/opencode.json >/dev/null || { echo 'FAIL local-mcp'; exit 1; }
+echo 'PASS local-mcp'
+: > "$HOME/calls"
+check account '[[ ! -s $HOME/calls && ! -d $HOME/.op_sessions ]] || exit 1; opLogin; command op vault list; [[ $OP_SESSION == personal-test ]]'
+check unenrolled 'opLogin; [[ $(toolField legacy username) == account-field ]]'
+p="$HOME/.config/op/dotfiles"; mkdir -m 700 "$p"
+printf '%s\n' https://connect.invalid > "$p/host"
+: > "$HOME/calls"
+check missing '(( $+functions[opConnect] )) || exit 1; if opConnect read op://dotfiles/test/token; then exit 1; fi; [[ ! -s $HOME/calls ]]'
+printf '%s\n' fixture > "$p/token"
+check isolation 'export OP_SESSION=personal-test OP_SESSION_old=old OP_SERVICE_ACCOUNT_TOKEN=other; [[ $(opConnect read op://dotfiles/test/token) == example ]] || exit 1; [[ $OP_SESSION_old == old && $OP_SERVICE_ACCOUNT_TOKEN == other && -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-} ]] || exit 1; unset OP_SERVICE_ACCOUNT_TOKEN; command op vault list'
+chmod 644 "$p/token"
+check permissions 'if opConnect read op://dotfiles/test/token; then exit 1; fi'
+chmod 600 "$p/token"
+check outage 'export DENY=yes; rc=0; opConnect read op://dotfiles/test/token || rc=$?; [[ $rc == 42 ]]'
+mkdir -p "$HOME/.config/dotfiles"
+printf '%s\n' 'NAS_ADDRESS=nas.invalid' 'DOCKER_HOST=ssh://fixture@nas.invalid' 'LIBVIRT_DEFAULT_URI=qemu+ssh://fixture@vm.invalid/system?sshauth=agent' 'UNEXPECTED=bad' > "$HOME/.config/dotfiles/endpoints"
+: > "$HOME/calls"
+check override 'export DOCKER_HOST=custom; source ~/.dotfiles/exports/genericExports.zsh; [[ $DOCKER_HOST == custom ]]'
+check endpoints 'source ~/.dotfiles/exports/genericExports.zsh; source ~/.dotfiles/exports/libvirt.zsh; [[ ! -s $HOME/calls && $NAS_ADDRESS == nas.invalid && $DOCKER_HOST == ssh://fixture@nas.invalid && $LIBVIRT_DEFAULT_URI == "qemu+ssh://fixture@vm.invalid/system?sshauth=agent" && -z ${UNEXPECTED-}${OPENAI_KEY-}${KUBERNETES_MCP_URL-}${GRAFANA_MCP_TOKEN-}${GRAFANA_MCP_URL-} ]]'
+cat > "$HOME/bin/opencode" <<'SH'
+#!/bin/sh
+set -eu
+test "$1" = attach && test "$2" = https://attach.invalid && test "$3" = --dir && test "$4" = '/workspace/ghq/repo name' && test "$5" = -c || exit 21
+test "$OPENCODE_SERVER_USERNAME" = client && test "$OPENCODE_SERVER_PASSWORD" = 'test password' && test -z "${OP_CONNECT_TOKEN-}${OP_SESSION-}${OP_SESSION_old-}${GRAFANA_MCP_TOKEN-}" || exit 22
+touch "$HOME/attached"
+exit 17
+SH
+chmod +x "$HOME/bin/opencode"
+: > "$HOME/calls"
+check remote 'export OP_SESSION=personal-test OP_SESSION_old=old; source ~/.dotfiles/exports/opencodeRemote.zsh; source ~/.dotfiles/functions/opencodeRemote.zsh; cd ~; if opencode-remote 2>/dev/null; then exit 1; fi; [[ ! -s $HOME/calls ]] || exit 1; cd ~/ghq/"repo name"; rc=0; opencode-remote -c || rc=$?; [[ $rc == 17 && -f $HOME/attached && -z ${OPENCODE_SERVER_PASSWORD-}${OPENCODE_SERVER_USERNAME-}${OPENCODE_SERVER_URL-} ]] || exit 1; rm "$HOME/attached"; export DENY=yes; if opencode-remote 2>/dev/null; then exit 1; fi; [[ ! -e $HOME/attached ]]'
+for bin in argocd curl; do
+  printf '%s\n' '#!/bin/sh' 'touch "$HOME/tool-started"' 'exit 1' > "$HOME/bin/$bin"
+  chmod +x "$HOME/bin/$bin"
+done
+deny_tool() {
+  rm -f "$HOME/tool-started"; : > "$HOME/calls"
+  check "$1" "source ~/.dotfiles/functions/$1.zsh; export DENY=yes; if $2 >/dev/null 2>&1; then exit 1; fi; [[ ! -e \$HOME/tool-started && \$(<\$HOME/calls) == read ]]"
+}
+deny_tool argoLogin 'argoLogin'
+deny_tool newGiteaRepo 'create_repo_and_setup_git fixture test true'
+deny_tool plex 'plex_streams'
+deny_tool woodpeckerCi 'wp-enable-repo owner/repo'
+: > "$HOME/calls"
+check gitea_failure 'source ~/.dotfiles/functions/newGiteaRepo.zsh; if create_repo_and_setup_git fixture description true >/dev/null; then exit 1; fi'
+check service_failure 'source ~/.dotfiles/functions/plex.zsh; if plex_streams >/dev/null; then exit 1; fi'
+cat > "$HOME/bin/curl" <<'SH'
+#!/bin/sh
+set -eu
+case "$*" in *example*|*'test password'*|*'Authorization:'*) exit 9;; esac
+case "$*" in
+  */api/v2) test "$(cat)" = example; echo '{"response":{"data":{"stream_count":"2"}}}';;
+  */api/v1/user/repos)
+    scheme=Basic
+    expected_auth=$(printf '%s' 'client:test password' | base64)
+    test "$(cat)" = "Authorization: $scheme $expected_auth" || exit 7
+    echo '{"name":"fixture"}';;
+  */api/user/repos*|*/api/repos*)
+    scheme=Bearer
+    test "$(cat)" = "Authorization: $scheme example" || exit 8
+    case "$*" in
+      */api/user/repos*) echo '[{"full_name":"owner/repo","forge_remote_id":5,"active":false}]';;
+      */api/repos*) touch "$HOME/activated";;
+    esac;;
+  *) exit 2;;
+esac
+SH
+printf '%s\n' '#!/bin/sh' 'echo "$1" >> "$HOME/git-calls"' > "$HOME/bin/git"
+chmod +x "$HOME/bin/git"
+mkdir "$HOME/client"
+check gitea 'source ~/.dotfiles/functions/newGiteaRepo.zsh; create_repo_and_setup_git fixture description true >/dev/null; [[ $PWD == $HOME/client/fixture && $(tail -1 "$HOME/git-calls") == push ]]'
+check plex_count 'source ~/.dotfiles/functions/plex.zsh; [[ $(plex_streams) == "There are currently 2 streams on Plex." ]]'
+check bad_target 'source ~/.dotfiles/functions/woodpeckerCi.zsh; if wp-enable-repo -u https://elsewhere.invalid owner/repo 2>/dev/null; then exit 1; fi; [[ ! -e $HOME/activated ]]'
+check env_target 'source ~/.dotfiles/functions/woodpeckerCi.zsh; export WOODPECKER_TOKEN=example; if wp-enable-repo -u https://elsewhere.invalid owner/repo 2>/dev/null; then exit 1; fi; [[ ! -e $HOME/activated ]]'
+check activate 'source ~/.dotfiles/functions/woodpeckerCi.zsh; wp-enable-repo owner/repo >/dev/null; [[ -f $HOME/activated ]]'
+: > "$HOME/calls"
+check help 'source ~/.dotfiles/functions/woodpeckerCi.zsh; wp-enable-repo -h >/dev/null; [[ ! -s $HOME/calls ]]'
+check fields '[[ $(toolField o77nae5rh26yred43jvsaxn2ba username) == client && $(toolField xqz3rnyhd5am2xtjc7eyxsl2mu password) == "test password" && $(toolField mbvi72of2jyoxcg6pll662dpwe apiKey) == example && $(toolField x3j6m6knkrivl6tt5uswcxaoxy "Personal Access Token") == example ]]'
+check kube_directory 'source ~/.dotfiles/exports/kubeContext.zsh; mkdir -p "$KUBECONFIG"; rc=0; kubeSetup || rc=$?; rmdir "$KUBECONFIG" || exit 1; (( rc != 0 ))'
+check kube_symlink 'source ~/.dotfiles/exports/kubeContext.zsh; ln -s "$HOME/.fixture" "$KUBECONFIG"; if kubeSetup; then exit 1; fi; unlink "$KUBECONFIG"'
+check kube_race 'source ~/.dotfiles/exports/kubeContext.zsh; opDoc() { print fixture > "$3" && mkdir "$KUBECONFIG"; }; rc=0; kubeSetup 2>/dev/null || rc=$?; rmdir "$KUBECONFIG" || exit 1; (( rc != 0 ))'
+: > "$HOME/calls"
+check kube 'source ~/.dotfiles/exports/kubeContext.zsh; [[ ! -s $HOME/calls && ! -e ~/.kube/kubeconfig.yaml && $KUBECONFIG == $HOME/.kube/kubeconfig.yaml ]] || exit 1; kubeSetup; [[ $(<"$HOME/.kube/kubeconfig.yaml") == "test document" ]] || exit 1; kubeSetup; [[ $(<"$HOME/.kube/kubeconfig.yaml") == "test document" ]]'
+for script in run_01_pull_extra_functions_from_1password.sh.tmpl run_03_setup_atuin.sh.tmpl; do
+  if test -e "$script"; then echo "FAIL implicit bootstrap: $script"; exit 1; fi
+done
+check bootstrap 'source ~/.dotfiles/functions/atuinSetup.zsh; (( $+functions[atuinSetup] && $+functions[miscFetch] )) || exit 1; miscFetch; [[ -s ~/.dotfiles/misc.zsh.review && ! -e ~/.dotfiles/misc.zsh ]]'
+cp dot_zshrc "$HOME/.zshrc"
+cp dot_dotfiles/aliases/*.zsh "$HOME/.dotfiles/aliases/"
+cp dot_dotfiles/autocompletion/auto.zsh "$HOME/.dotfiles/autocompletion/"
+: > "$HOME/.oh-my-zsh/oh-my-zsh.sh"; : > "$HOME/.dotfiles/init/00_splash.zsh"
+for b in zoxide atuin kubectl gh argocd helm stern; do printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$b"; chmod +x "$HOME/bin/$b"; done
+printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/chezmoi"; chmod +x "$HOME/bin/chezmoi"
+rm -f "$HOME/.kube/kubeconfig.yaml" "$p/token"
+for pass in 1 2; do
+  : > "$HOME/calls"
+  timeout 10 zsh -fic 'source ~/.zshrc; (( $+functions[opLogin] && $+functions[opFind] )) && [[ -z ${OP_SESSION-}${OP_CONNECT_TOKEN-}${OPENAI_KEY-}${GRAFANA_MCP_TOKEN-}${OPENCODE_SERVER_PASSWORD-} && $NAS_ADDRESS == nas.invalid ]]' </dev/null
+  if grep -qv '^completion$' "$HOME/calls"; then echo 'FAIL startup'; exit 1; fi
+done
+echo 'PASS startup'
