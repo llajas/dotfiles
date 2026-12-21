@@ -2,60 +2,40 @@
 
 # Create a new repository on Gitea and set up a local corresponding Git repository
 function create_repo_and_setup_git() {
+    emulate -L zsh
+    unsetopt xtrace
     if [ "$#" -ne 3 ]; then
         echo "Usage: create_repo_and_setup_git <repo_name> <description> <private (true/false)>"
         return 1
     fi
 
-    repo_name=$1
-    description=$2
-    private=$3
-
+    local repo_name=$1 description=$2 private=$3
+    [[ $repo_name == [a-zA-Z0-9_]* && $repo_name != *[^a-zA-Z0-9_.-]* ]] || return 2
+    [[ $private == true || $private == false ]] || return 2
     # Get the URL from 1Password
     local opi={{ .opIds.gitea.uuid }}
-    local repo_url=$(opUrl $opi)
+    local repo_url username password
+    repo_url=$(toolField "$opi" url) || return 1
+    username=$(toolField "$opi" '{{ .opIds.gitea.key1 }}') || return 1
+    password=$(toolField "$opi" '{{ .opIds.gitea.key2 }}') || return 1
+    [[ $username == [a-zA-Z0-9_]* && $username != *[^a-zA-Z0-9_.-]* ]] || return 1
+    local payload response auth origin=${repo_url%/}
+    [[ ${origin#https://} != */* ]] || return 1
+    setopt pipefail
+    payload=$(jq -nc --arg name "$repo_name" --arg description "$description" --argjson private "$private" \
+        '{name:$name,description:$description,private:$private}') || return 1
+    local scheme=Basic
+    auth=$(print -rn -- "$username:$password" | base64 | tr -d '\n') || return 1
+    response=$(curl -qfsS -H @- -H 'Content-Type: application/json' --data "$payload" \
+        "$origin/api/v1/user/repos" <<< "Authorization: $scheme $auth") || return 1
+    jq -e --arg name "$repo_name" '.name == $name' <<< "$response" >/dev/null || return 1
+    echo "Success! Repository '$repo_name' created."
 
-    # Set the credentials
-    local username=$(creds $opi '{{ .opIds.gitea.key1 }}')
-    local password=$(creds $opi '{{ .opIds.gitea.key2 }}')
-
-    # Perform the API call to create the repo and capture the output
-    response=$(curl -s -X POST -H "Content-Type: application/json" \
-        -u $username:$password \
-        -d "{\"name\": \"$repo_name\", \"description\": \"$description\", \"private\": $private}" \
-        $repo_url/api/v1/user/repos)
-
-    # Check if the response contains the repo name to confirm success
-    if echo "$response" | grep -q "\"name\":\"$repo_name\""; then
-        echo "Success! Repository '$repo_name' created."
-
-        # Get the git username
-        git_user=$username
-
-        # Switch to home directory
-        cd ~/$git_user || { echo "Error: Could not cd to ~/$git_user"; return 1; }
-
-        # Create a folder for the repo
-        mkdir "$repo_name" || { echo "Error: Could not create directory '$repo_name'"; return 1; }
-        cd "$repo_name" || { echo "Error: Could not cd to '$repo_name'"; return 1; }
-
-        # Initialize Git repository and push the first commit
-        touch README.md
-        git init
-        git checkout -b main
-        git add README.md
-        git commit -m "first commit"
-
-        # Extract the repository URL without the 'https://' and trailing '/'
-        clean_repo_url=$(echo "$repo_url" | sed -e 's#https://##' -e 's#/$##')
-
-        # Add the remote and push the first commit
-        git remote add origin "git@$clean_repo_url:$git_user/$repo_name.git"
-        git push -u origin main
-
-        echo "Local Git repository initialized and first commit pushed to remote!"
-    else
-        echo "Error: Failed to create repository."
-        echo "$response"  # You can comment this out if you want to fully hide the response in case of failure.
-    fi
+    cd "$HOME/$username" || return 1
+    mkdir -- "$repo_name" && cd "./$repo_name" || return 1
+    touch README.md && git init && git checkout -b main && git add README.md &&
+        git commit -m "first commit" &&
+        git remote add origin "git@${origin#https://}:$username/$repo_name.git" &&
+        git push -u origin main || return 1
+    echo 'Local Git repository initialized and first commit pushed to remote!'
 }

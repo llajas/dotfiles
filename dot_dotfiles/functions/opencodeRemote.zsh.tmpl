@@ -26,10 +26,14 @@ opencode-remote() {
       ;;
   esac
 
-  if [[ -z "$OPENCODE_SERVER_USERNAME" || -z "$OPENCODE_SERVER_PASSWORD" || -z "$OPENCODE_SERVER_URL" ]]; then
-    print -u2 -- "OpenCode remote credentials are empty."
-    return 1
-  fi
-
-  command opencode attach "$OPENCODE_SERVER_URL" --dir "$remote_dir" "$@"
+  unsetopt xtrace
+  local id='{{ .opIds.opencodeServer.uuid }}' user pass url
+  user=$(toolField "$id" '{{ .opIds.opencodeServer.key1 }}') || return 1
+  pass=$(toolField "$id" '{{ .opIds.opencodeServer.key2 }}') || return 1
+  url=$(toolField "$id" '{{ .opIds.opencodeServer.key3 }}') || return 1
+  (
+    _clearOpAuth || return 1
+    export OPENCODE_SERVER_USERNAME="$user" OPENCODE_SERVER_PASSWORD="$pass"
+    command opencode attach "$url" --dir "$remote_dir" "$@"
+  )
 }

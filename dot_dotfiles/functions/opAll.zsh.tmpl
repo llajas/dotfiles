@@ -1,120 +1,115 @@
 # ~/.dotfiles/functions/opAll.zsh.tmpl
 # ----------------------------------------------------------
-# Combined 1Password session manager, login, helper, and creds functions
+# Personal login is explicit. Never restore a session at shell startup.
 
-# Ensure ~/.config/op permissions are 700
-if [ -d "$HOME/.config/op" ]; then
-  perms=$(stat -c "%a" "$HOME/.config/op")
-  if [ -f "$HOME/.config/op/config" ]; then
-    other_perms=$(stat -c "%a" "$HOME/.config/op/config")
-  else
-    other_perms=""
-  fi
-  if [ "$perms" != "700" ] || { [ -n "$other_perms" ] && [ "$other_perms" != "600" ]; }; then
-    #echo "🔒 Fixing permissions on ~/.config/op (was $perms, setting .config/op to 700 then .config/op/config to 600)"
-    chmod 700 "$HOME/.config/op"
-    [ -f "$HOME/.config/op/config" ] && chmod 600 "$HOME/.config/op/config"
+if [[ -d ~/.config/op && ! -L ~/.config/op && -O ~/.config/op ]]; then
+  chmod 700 ~/.config/op
+  if [[ -f ~/.config/op/config && ! -L ~/.config/op/config && -O ~/.config/op/config ]]; then
+    chmod 600 ~/.config/op/config
   fi
 fi
 
-{{- if (env "OP_CONNECT_HOST") }}
-
-export OP_CONNECT_VAULT="${OP_CONNECT_VAULT:-homelab}"
-
-# ----------------------------------------------------------
-# CONNECT / service-account mode → no interactive sign-in needed.
-
-op_session_manager() { :; }
-opLogin() { :; }
-
-opDoc() {
-  local item_uid="$1" filename="$2" out="$3"
-  if [[ -z $item_uid || -z $filename || -z $out ]]; then
-    echo "Usage: opDoc <item-uid> <filename> <out-path>"
-    return 1
-  fi
-  op read -o "$out" "op://${OP_CONNECT_VAULT}/${item_uid}/${filename}"
-}
-
-opUrl() {
-  local item_uid="$1" index="${2:-0}"
-  [[ -z $item_uid ]] && { echo "Usage: opUrl <item-uid> [index]"; return 1; }
-  op item get "$item_uid" --vault "${OP_CONNECT_VAULT}" --format json \
-    | jq -r ".urls[${index}].href"
-}
-
-creds() {
-  if [ -z "$2" ]; then
-    echo "Usage: creds <item/uid> <field>"; return 1
-  fi
-  op read "op://${OP_CONNECT_VAULT}/${1}/${2}"
-}
-
-{{- else }}
-# ----------------------------------------------------------
-# CLASSIC interactive account mode
-
-op_session_manager() {
-  local session_dir="$HOME/.op_sessions"
-  mkdir -p "$session_dir"
-  chmod 700 "$session_dir"
-
-  get_account_alias() { op account list --format json | jq -r '.[0].user_uuid'; }
-
-  signin_op() {
-    local account_alias="$1" session_file="$2" session_token
-    if [[ -f $session_file ]]; then
-      session_token=$(<"$session_file")
-      export OP_SESSION_"$account_alias"="$session_token"
-      if op account get >/dev/null 2>&1; then
-        echo "✅ 1Password session for $account_alias is active."
-        return 0
-      else
-        echo "⚠️  Session for $account_alias is invalid. Re-authenticating…"
-        rm -f "$session_file"
-      fi
-    fi
-    echo "🔑 Signing in to 1Password account $account_alias…"
-    session_token=$(op signin --account "$account_alias" --raw) || {
-      echo "❌ 1Password sign-in failed."; return 1; }
-    echo "$session_token" >"$session_file"; chmod 600 "$session_file"
-    export OP_SESSION_"$account_alias"="$session_token"
-    echo "✅ Signed in to $account_alias successfully."
-  }
-
-  local account_alias; account_alias=$(get_account_alias) || return 1
-  local session_file="$session_dir/session_$account_alias"
-  signin_op "$account_alias" "$session_file"
-}
-
-# Initialize on load
-op_session_manager
-
 opLogin() {
-  local acct=$(op account list --format=json | jq -r '.[0].account_uuid')
-  eval "$(op signin --account $acct)"
-}
-
-opDoc() {
-  local item_uid="$1" filename="$2" out="$3"
-  if [[ -z $item_uid || -z $filename || -z $out ]]; then
-    echo "Usage: opDoc <item-uid> <filename> <out-path>"
-    return 1
-  fi
-  op document get "$item_uid" --out-file "$out"
-}
-
-opUrl() {
-  local item_uid="$1" index="${2:-0}"
-  [[ -z $item_uid ]] && { echo "Usage: opUrl <item-uid> [index]"; return 1; }
-  op item get "$item_uid" --format json \
-    | jq -r ".urls[${index}].href"
+  emulate -L zsh
+  unsetopt xtrace
+  [[ -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-}${OP_SERVICE_ACCOUNT_TOKEN-} ]] || {
+    print -u2 'Remove global automation variables before personal sign-in.'; return 1
+  }
+  local session
+  session=$(command op signin --raw "$@") || return 1
+  [[ -n $session ]] || return 1
+  export OP_SESSION="$session"
 }
 
 creds() {
-  if [ -z "$2" ]; then
-    echo "Usage: creds <item/uid> <field>"; return 1
-  fi
-  op item get "$1" --fields "$2" --reveal
+  [[ -n ${1-} && -n ${2-} ]] || return 2
+  command op item get "$1" --fields "$2" --reveal
 }
-{{- end }}
+
+opUrl() {
+  setopt localoptions pipefail
+  [[ -n ${1-} && ${2:-0} == <-> ]] || return 2
+  command op item get "$1" --format json | jq -er --argjson i "${2:-0}" '.urls[$i].href | select(type == "string" and length > 0)'
+}
+
+opDoc() (
+  umask 077
+  [[ -n ${1-} && -n ${2-} && -n ${3-} && ! -e $3 && ! -L $3 ]] || return 2
+  command op document get "$1" --out-file "$3"
+)
+
+# Use only in a subshell. Never clear credentials from the caller.
+_clearOpAuth() {
+  local n
+  zmodload zsh/parameter || return 1
+  unset OP_SERVICE_ACCOUNT_TOKEN OP_SESSION OP_ACCOUNT OP_CONNECT_HOST OP_CONNECT_TOKEN
+  for n in ${(k)parameters[(I)OP_SESSION_*]}; do unset "$n"; done
+}
+
+opConnect() (
+  emulate -L zsh
+  unsetopt xtrace
+  local dir=$HOME/.config/op/dotfiles f
+  local -A st
+  zmodload zsh/stat || return 1
+  [[ -d $dir && ! -L $dir && -O $dir ]] || return 1
+  zstat -H st -- "$dir" || return 1
+  (( (st[mode] & 8#777) == 8#700 )) || return 1
+  for f in "$dir/host" "$dir/token"; do
+    [[ -f $f && ! -L $f && -O $f && -r $f && -s $f ]] || return 1
+    zstat -H st -- "$f" || return 1
+    (( (st[mode] & 8#777) == 8#600 )) || return 1
+  done
+  _clearOpAuth || return 1
+  local host token
+  host=$(<"$dir/host") || return 1
+  token=$(<"$dir/token") || return 1
+  setopt extendedglob
+  [[ $host == https://[a-zA-Z0-9.-]##(:<1-65535>|)(/|) && -n $token && $token != *[[:space:]]* ]] || return 1
+  export OP_CONNECT_HOST="$host" OP_CONNECT_TOKEN="$token"
+  command op "$@"
+)
+
+toolField() {
+  emulate -L zsh
+  unsetopt xtrace
+  local id=$1 field=$2 item value
+  if [[ -e $HOME/.config/op/dotfiles || -L $HOME/.config/op/dotfiles ]]; then
+    case $id in
+      '{{ .opIds.opencodeServer.uuid }}') item='{{ .dotfilesItems.opencodeServer }}' ;;
+      '{{ .opIds.argocd.uuid }}') item='{{ .dotfilesItems.argocd }}' ;;
+      '{{ .opIds.gitea.uuid }}') item='{{ .dotfilesItems.gitea }}' ;;
+      '{{ .opIds.woodpecker.uuid }}') item='{{ .dotfilesItems.woodpecker }}' ;;
+      '{{ .opIds.plex.uuid }}') item='{{ .dotfilesItems.plex }}' ;;
+      *) return 2 ;;
+    esac
+    [[ $field == 'Personal Access Token' ]] && field=token
+    if [[ $field == url || $field == website ]]; then
+      # 1Password stores the built-in Website outside the secret-reference fields.
+      setopt pipefail
+      value=$(opConnect item get "$item" --vault dotfiles --format json | jq -er --arg field "$field" '
+        if (.urls | length) > 0 then [.urls[] | select(.primary == true) | .href]
+        else [.fields[]? | select(.label == $field) | .value] end
+        | select(length == 1) | .[0] | select(type == "string")')
+    else
+      value=$(opConnect read "op://dotfiles/$item/$field")
+    fi || {
+      print -u2 "Cannot read $item via Connect. Check enrollment and vault access."
+      return 1
+    }
+  elif [[ $field == url ]]; then
+    value=$(opUrl "$id") || return 1
+  else
+    value=$(creds "$id" "$field") || return 1
+  fi
+  [[ -n $value && $value != null ]] || return 1
+  if [[ $field == url || $field == website ]]; then
+    [[ $value == https://* && $value != *[[:space:]]* && $value != *@* ]] || return 1
+  fi
+  print -r -- "$value"
+}
+
+miscFetch() {
+  [[ ! -e $HOME/.dotfiles/misc.zsh && ! -L $HOME/.dotfiles/misc.zsh ]] || return 1
+  opDoc '{{ .miscDocument }}' misc.zsh "$HOME/.dotfiles/misc.zsh.review"
+}

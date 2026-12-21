@@ -14,10 +14,9 @@
 - Use `chezmoi apply --dry-run` or `chezmoi diff` before applying changes so chezmoi templates render safely.
 
 ## Secrets & 1Password
-- All secret material flows through `dot_dotfiles/functions/opAll.zsh.tmpl`; behavior swaps between 1Password Connect (via `OP_CONNECT_HOST`) and interactive CLI sessions.
-- Template identifiers (e.g., `.opIds.argocd`) supply UUID/field keys—add new secrets by extending the data source that renders those IDs.
-- Scripts such as `run_01_pull_extra_functions_from_1password.sh.tmpl` and exports like `kubeContext.zsh.tmpl` rely on `op`, `opDoc`, and `creds`; keep permissions (700/600) intact when writing to `~/.config/op` or kubeconfig files.
-- When introducing new secret-dependent tooling, wrap access in the same helper functions instead of calling `op` directly to preserve connect compatibility.
+- Use `toolField` for approved on-demand tool reads and account helpers for personal bootstrap. Never select Connect at render time or export secrets during shell startup.
+- Keep `~/.config/op/dotfiles` at 0700 and its `host` and `token` files at 0600. Never commit credentials or private endpoint values.
+- Run `bash tests/check` for offline checks before a scoped apply.
 
 ## Shell Environment
 - `dot_zshrc` sources everything under `~/.dotfiles/{aliases,exports,functions}`; dropping a new `.zsh` file into those directories automatically loads it.

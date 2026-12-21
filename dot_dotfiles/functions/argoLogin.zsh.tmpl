@@ -10,9 +10,12 @@ argoLogin() {
     return 1
   fi
   local opi={{ .opIds.argocd.uuid }}
-  export ARGOCD_USERNAME=$(creds $opi '{{ .opIds.argocd.key1 }}')
-  export ARGOCD_PASSWORD=$(creds $opi '{{ .opIds.argocd.key2 }}')
-  local ARGOCD_SERVER_FL=$(opUrl $opi)
-  export ARGOCD_SERVER=$(echo $ARGOCD_SERVER_FL | sed 's/https:\/\///' | sed 's/:443//' | sed 's/\/$//')
-  argocd login $ARGOCD_SERVER --username $ARGOCD_USERNAME --password $ARGOCD_PASSWORD --grpc-web
+  emulate -L zsh
+  unsetopt xtrace
+  local user pass server
+  user=$(toolField "$opi" '{{ .opIds.argocd.key1 }}') || return 1
+  pass=$(toolField "$opi" '{{ .opIds.argocd.key2 }}') || return 1
+  server=$(toolField "$opi" url) || return 1
+  server=${server#https://}; server=${server%/}; server=${server%:443}
+  argocd login "$server" --username "$user" --password "$pass" --grpc-web
 }
