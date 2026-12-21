@@ -17,13 +17,21 @@ set -eu
 printf '%s\n' "$1" >> "$HOME/calls"
 case "$1" in
   completion) exit 0;;
-  signin) printf '%s\n' personal-test; exit 0;;
-  vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}" && test "${OP_SESSION-}" = personal-test; exit;;
+  signin)
+    [ "${DENY-}" != yes ] || exit 42
+    case "${2-}" in
+      --raw) echo personal-test;;
+      --account) test "$3" = other; echo 'export OP_SESSION_other="other-test"';;
+      '') echo 'export OP_SESSION_fixture="personal-test"';;
+      *) exit 2;;
+    esac
+    exit 0;;
+  vault) test -z "${OP_CONNECT_TOKEN-}${OP_CONNECT_HOST-}" && test "${OP_SESSION_fixture-}" = personal-test; exit;;
   item)
     if [ -z "${OP_CONNECT_HOST-}" ]; then
-      test "${OP_SESSION-}" = personal-test || exit 6; echo account-field; exit 0
+      test "${OP_SESSION_fixture-}" = personal-test || exit 6; echo account-field; exit 0
     fi
-    test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32
+    test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32
     test "$2 $4 $5 $6 $7" = 'get --vault dotfiles --format json' || exit 35
     [ "${DENY-}" != yes ] || exit 42
     case "$3" in
@@ -36,7 +44,7 @@ case "$1" in
     exit 0;;
   account) echo '[{"account_uuid":"fixture","user_uuid":"fixture"}]'; exit 0;;
   document) printf 'test document\n' > "$5"; exit 0;;
-  read) test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32;;
+  read) test "${OP_CONNECT_HOST-}" = https://connect.invalid && test "${OP_CONNECT_TOKEN-}" = fixture && test -z "${OP_SESSION-}${OP_SESSION_fixture-}${OP_SESSION_old-}${OP_SERVICE_ACCOUNT_TOKEN-}" || exit 32;;
   *) exit 33;;
 esac
 [ "${DENY-}" != yes ] || exit 42
@@ -62,14 +70,17 @@ check() {
 jq -e 'has("mcp") == false and .provider.openai and .provider.google and (.plugin|length>0)' dot_config/opencode/opencode.json >/dev/null || { echo 'FAIL local-mcp'; exit 1; }
 echo 'PASS local-mcp'
 : > "$HOME/calls"
-check account '[[ ! -s $HOME/calls && ! -d $HOME/.op_sessions ]] || exit 1; opLogin; command op vault list; [[ $OP_SESSION == personal-test ]]'
+check account '[[ ! -s $HOME/calls && ! -d $HOME/.op_sessions ]] || exit 1; opLogin; command op item list >/dev/null; [[ -z ${OP_SESSION-} ]]'
+check account_select 'opLogin --account other; [[ $OP_SESSION_other == other-test ]]'
+check signin_failed 'rc=0; DENY=yes opLogin || rc=$?; [[ $rc == 42 && -z ${OP_SESSION_fixture-} ]]'
+check signin_raw 'if opLogin --raw; then exit 1; fi; [[ -z ${OP_SESSION_fixture-}${OP_SESSION-} ]]'
 check unenrolled 'opLogin; [[ $(toolField legacy username) == account-field ]]'
 p="$HOME/.config/op/dotfiles"; mkdir -m 700 "$p"
 printf '%s\n' https://connect.invalid > "$p/host"
 : > "$HOME/calls"
 check missing '(( $+functions[opConnect] )) || exit 1; if opConnect read op://dotfiles/test/token; then exit 1; fi; [[ ! -s $HOME/calls ]]'
 printf '%s\n' fixture > "$p/token"
-check isolation 'export OP_SESSION=personal-test OP_SESSION_old=old OP_SERVICE_ACCOUNT_TOKEN=other; [[ $(opConnect read op://dotfiles/test/token) == example ]] || exit 1; [[ $OP_SESSION_old == old && $OP_SERVICE_ACCOUNT_TOKEN == other && -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-} ]] || exit 1; unset OP_SERVICE_ACCOUNT_TOKEN; command op vault list'
+check isolation 'opLogin; export OP_SESSION_old=old OP_SERVICE_ACCOUNT_TOKEN=other; [[ $(opConnect read op://dotfiles/test/token) == example ]] || exit 1; [[ $OP_SESSION_old == old && $OP_SERVICE_ACCOUNT_TOKEN == other && -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-} ]] || exit 1; unset OP_SERVICE_ACCOUNT_TOKEN; command op vault list'
 chmod 644 "$p/token"
 check permissions 'if opConnect read op://dotfiles/test/token; then exit 1; fi'
 chmod 600 "$p/token"

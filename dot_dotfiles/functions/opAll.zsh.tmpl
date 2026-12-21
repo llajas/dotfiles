@@ -15,10 +15,12 @@ opLogin() {
   [[ -z ${OP_CONNECT_HOST-}${OP_CONNECT_TOKEN-}${OP_SERVICE_ACCOUNT_TOKEN-} ]] || {
     print -u2 'Remove global automation variables before personal sign-in.'; return 1
   }
+  # Let op choose the account-specific session variable.
   local session
-  session=$(command op signin --raw "$@") || return 1
-  [[ -n $session ]] || return 1
-  export OP_SESSION="$session"
+  session=$(command op signin "$@") || return $?
+  [[ -z $session ]] && return 0
+  [[ $session == 'export OP_SESSION'* ]] || return 1
+  eval "$session"
 }
 
 creds() {
