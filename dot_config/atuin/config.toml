@@ -4,7 +4,7 @@ sync_frequency = "5m"
 update_check = false
 
 # Ignore tracked tmux MCP wrappers, not interactive tmux commands.
-history_filter = ['^echo "TMUX_MCP_START_[0-9a-f-]{36}"; ']
+history_filter = ['^echo "TMUX_MCP_START_[0-9a-f-]{36}"']
 
 [tmux]
 enabled = true
