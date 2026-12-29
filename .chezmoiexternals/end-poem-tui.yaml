@@ -1,0 +1,9 @@
+{{ $sha := dict "amd64" "f824121878c638e9cfe8b91b52745e09eb5010ddffaeed2654ecee9dacb64cd9" "arm64" "059df9aecca33484bc54e0b2b9ec1b75172dc724775ef77b815e4bd9e26e7127" }}
+{{ if and (eq .chezmoi.os "linux") (hasKey $sha .chezmoi.arch) }}
+".local/bin/end-poem-tui":
+  type: file
+  url: "https://git.lajas.tech/ops/end-poem-tui/releases/download/v0.1.0/end-poem-tui-linux-{{ .chezmoi.arch }}"
+  executable: true
+  checksum:
+    sha256: "{{ index $sha .chezmoi.arch }}"
+{{ end }}

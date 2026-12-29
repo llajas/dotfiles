@@ -10,3 +10,4 @@ alias ksn='kubectl config set-context --current --namespace'
 alias tf='terraform'
 # 'chezmoi' is a bit of a mouthful - It's also a bit of a pain to type
 alias cz='chezmoi'
+alias theend='"$HOME/.local/bin/end-poem-tui"'
