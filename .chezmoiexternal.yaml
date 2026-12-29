@@ -261,9 +261,18 @@
 {{ end }}
 ".local/bin/tea":
   type: "file"
-  url: "https://gitea.com/gitea/tea/releases/download/v{{ template "get-gitea-tea-latest-version" . }}/tea-{{ template "get-gitea-tea-latest-version" . }}-{{ $osNative }}-{{ $archNative }}"
+  url: "{{ template "gitea-release-url" (dict "repo" "https://gitea.com/gitea/tea" "asset" (printf "tea-{version}-%s-%s" $osNative $archNative)) }}"
   executable: true
   refreshPeriod: "168h"
+{{ $endPoemSHA := dict "amd64" "f824121878c638e9cfe8b91b52745e09eb5010ddffaeed2654ecee9dacb64cd9" "arm64" "059df9aecca33484bc54e0b2b9ec1b75172dc724775ef77b815e4bd9e26e7127" }}
+{{ if and (eq $osNative "linux") (hasKey $endPoemSHA $archNative) }}
+".local/bin/end-poem-tui":
+  type: "file"
+  url: "{{ template "gitea-release-url" (dict "repo" "https://git.lajas.tech/ops/end-poem-tui" "tag" "v0.1.0" "asset" (printf "end-poem-tui-linux-%s" $archNative)) }}"
+  executable: true
+  checksum:
+    sha256: "{{ index $endPoemSHA $archNative }}"
+{{ end }}
 ".local/bin/bun":
   type: "archive-file"
   url: "https://github.com/oven-sh/bun/releases/download/{{ template "get-github-latest-version" list "oven-sh/bun" }}/bun-{{ $osNative }}-{{ if eq .chezmoi.arch "arm64" }}aarch64{{ else }}x64{{ end }}.zip"

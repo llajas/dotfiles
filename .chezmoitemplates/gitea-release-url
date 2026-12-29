@@ -1,0 +1,8 @@
+{{- /* Pass a repository URL and asset pattern; omit tag to resolve latest. */ -}}
+{{- $tag := get . "tag" -}}
+{{- if not $tag -}}
+  {{- $url := printf "%s/releases/latest" .repo -}}
+  {{- $tag = output "curl" "-qfsSL" "--proto" "=https" "--max-time" "30" "-o" "/dev/null" "-w" "%{url_effective}" $url | trim | base -}}
+{{- end -}}
+{{- $asset := replace "{version}" (trimPrefix "v" $tag) .asset -}}
+{{- printf "%s/releases/download/%s/%s" .repo $tag $asset -}}
