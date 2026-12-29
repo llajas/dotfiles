@@ -75,3 +75,23 @@ apply --source-path "$HOME/src/$hook"
 cmp "$HOME/saved/token" "$p/token"
 [[ $(<"$HOME/log") == $'personal\nautomation\npersonal\nautomation' ]]
 echo 'PASS enroll, replay, refuse partial state and recover missing directory'
+
+# A new machine must opt in explicitly, never via inherited legacy variables.
+export MACHINE=workstation
+mv "$p" "$HOME/legacy"
+unset DOTFILES_AUTOMATION_ITEM
+: > "$HOME/log"
+enroll() { bash "$hook" --enroll <<<aaaaaaaaaaaaaaaaaaaaaaaaaa >"$HOME/out" 2>&1; }
+export VAULTS='[{"name":"dotfiles"}]'
+enroll
+[[ -s $p/token ]] || { echo 'FAIL no workstation enrollment'; exit 1; }
+[[ $(<"$p/token") == ops_fixture && -f $HOME/.config/op/automation-required ]]
+enroll
+[[ $(<"$HOME/log") == $'personal\nautomation' ]]
+! grep -q ops_fixture "$HOME/out" || exit 1
+mv "$p" "$HOME/first"
+if VAULTS='[{"name":"dotfiles"},{"name":"homelab"}]' enroll; then exit 1; fi
+[[ ! -e $p ]]
+MACHINE=second-machine enroll
+cmp "$p/token" "$HOME/first/token"
+echo 'PASS portable enrollment, replay, scope and recovery'

@@ -20,7 +20,17 @@ Shell startup does not sign in or download secrets. `op` is the native personal 
 
 Keep non-secret NAS_ADDRESS, DOCKER_HOST and LIBVIRT_DEFAULT_URI in ~/.config/dotfiles/endpoints (one literal NAME=value per line, no quotes or export, directory 0700, file 0600). Never commit the file. Verify Docker and libvirt targets before writes.
 
-### One-time service account enrollment on mt-silver
+### Enroll a new Linux machine (optional)
+
+Shell startup needs no credentials. Use a separate service account per machine so it can be revoked independently. No hostname registration or global variables are needed.
+
+1. Create `<machine>-automation` with **read only** on `dotfiles` and no other vaults, sharing or vault creation. Check grants in 1Password: vault listing verifies names, **not** permissions. Any process running as you can use this token, including from a browser shell.
+2. Save the token in a concealed `credential` field on a new Personal item. Copy its **item ID**, not the token. Use a trusted private terminal with the personal CLI configured, Bash, GNU coreutils, `hostname`, jq and the updated Zsh helper. Review the local chezmoi source before signing in.
+3. Run `opLogin && opEnroll`. Enter the item ID at the hidden prompt, then `op signout`. Check `opAuto vault list` after sign-out. Do not set `OP_SERVICE_ACCOUNT_TOKEN` or Connect variables globally.
+
+Enrollment never replaces a token. For rotation move the old automation directory aside privately, enroll and verify before revoking the old credential. Keep `~/.config/op/automation-required` in place: it prevents tool lookups falling back to Personal if the token directory disappears. To retire, revoke the credential first; only remove the marker if you intend to restore personal lookups. Personal-only helpers like `kubeSetup` and `atuinSetup` still require a separate personal session.
+
+### Existing mt-silver exception
 
 Create `mt-silver-automation` with **read** on `dotfiles` and **read/write** on `homelab` only. Disable sharing and vault creation. Save the token in a concealed `credential` field in Personal. Any process running as your user can read the installed token and change homelab secrets. Keep the Kubernetes operator's Connect credentials separate.
 
@@ -30,7 +40,7 @@ In a private terminal run `opLogin`, then run just the hook (replace the ID, nev
 DOTFILES_AUTOMATION_ITEM='<personal-item-id>' bash "$(chezmoi source-path)/run_after_04_enroll_automation.sh"
 ```
 
-The same variable opts in during `chezmoi apply`. The hook skips other hosts and complete installs. It checks the two visible vault names, not write grants, before atomically installing `~/.config/op/automation/token` (0600 in a 0700 directory). Partial installs fail closed. On rotation move the old directory aside privately, re-enroll and verify before revoking the old token.
+The same variable opts in during `chezmoi apply`. This environment opt-in skips other hosts. Explicit `opEnroll` on mt-silver uses the same two-vault check. Complete installs are skipped. It checks the two visible vault names, not write grants, before atomically installing `~/.config/op/automation/token` (0600 in a 0700 directory). Partial installs fail closed. On rotation move the old directory aside privately, re-enroll and verify before revoking the old token.
 
 Apply only `~/.dotfiles/functions/opAll.zsh` for this migration. In a fresh pane check `opAuto vault list` and `opAuto read op://dotfiles/df-opencode/username >/dev/null`. Always pass `--vault homelab` for homelab item operations. Only `opAuto` supplies the token, in a subshell. On mt-silver, missing access never falls back to personal sign-in. Unenrolled workstations keep personal lookups. Keep the original Connect files for rollback until verified; never copy the service token into them.
 

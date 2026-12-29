@@ -93,6 +93,9 @@ no_personal='opLogin; : > "$HOME/calls"; if toolField o77nae5rh26yred43jvsaxn2ba
 HOST=workstation MACHINE=mt-silver check bastion "$no_personal"
 HOST=workstation HOSTNAME_STATUS=1 check hostname_failure "$no_personal"
 HOST=workstation MACHINE='' check hostname_empty "$no_personal"
+touch "$HOME/.config/op/automation-required"
+MACHINE=new-host check missing_enrollment "$no_personal"
+rm "$HOME/.config/op/automation-required"
 mkdir -m 700 "$HOME/.config/op/dotfiles"
 HOST=workstation check legacy "$no_personal"
 p="$HOME/.config/op/automation"; mkdir -m 700 "$p"
@@ -199,3 +202,10 @@ for pass in 1 2; do
   if grep -qv '^completion$' "$HOME/calls"; then echo 'FAIL startup'; exit 1; fi
 done
 echo 'PASS startup'
+
+# Wrapper resolves the local source, including paths containing spaces.
+mkdir "$HOME/source with spaces"
+printf '%s\n' '#!/bin/sh' 'test "$*" = source-path || exit 2' 'echo "$HOME/source with spaces"' > "$HOME/bin/chezmoi"
+chmod +x "$HOME/bin/chezmoi"
+printf '%s\n' '[[ $# == 1 && $1 == --enroll ]] || exit 1' 'touch "$HOME/invoked"' > "$HOME/source with spaces/run_after_04_enroll_automation.sh"
+check enroll_wrapper 'opEnroll; [[ -f $HOME/invoked ]]'
