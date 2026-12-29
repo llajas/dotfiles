@@ -264,11 +264,11 @@
   url: "{{ template "gitea-release-url" (dict "repo" "https://gitea.com/gitea/tea" "asset" (printf "tea-{version}-%s-%s" $osNative $archNative)) }}"
   executable: true
   refreshPeriod: "168h"
-{{ $endPoemSHA := dict "amd64" "f824121878c638e9cfe8b91b52745e09eb5010ddffaeed2654ecee9dacb64cd9" "arm64" "059df9aecca33484bc54e0b2b9ec1b75172dc724775ef77b815e4bd9e26e7127" }}
+{{ $endPoemSHA := dict "amd64" "25194fb4cb11d0ce133a0088896d6892807fe43fa3757ad11ec4eed7fe982ce4" "arm64" "11bcdc574719eeb100d42f1b0771f675987d803704a25e0e4361e1f2cad80eb7" }}
 {{ if and (eq $osNative "linux") (hasKey $endPoemSHA $archNative) }}
 ".local/bin/end-poem-tui":
   type: "file"
-  url: "{{ template "gitea-release-url" (dict "repo" "https://git.lajas.tech/ops/end-poem-tui" "tag" "v0.1.0" "asset" (printf "end-poem-tui-linux-%s" $archNative)) }}"
+  url: "{{ template "gitea-release-url" (dict "repo" "https://git.lajas.tech/ops/end-poem-tui" "tag" "v0.2.0" "asset" (printf "end-poem-tui-linux-%s" $archNative)) }}"
   executable: true
   checksum:
     sha256: "{{ index $endPoemSHA $archNative }}"

@@ -19,7 +19,7 @@ for target in linux-amd64 linux-arm64 linux-386 darwin-arm64; do
   grep -Fq "https://gitea.com/gitea/tea/releases/download/v1.2.3/tea-1.2.3-$target\"" "$t/render"
   case $target in
     linux-amd64|linux-arm64)
-      grep -Fq "https://git.lajas.tech/ops/end-poem-tui/releases/download/v0.1.0/end-poem-tui-$target\"" "$t/render"
+      grep -Fq "https://git.lajas.tech/ops/end-poem-tui/releases/download/v0.2.0/end-poem-tui-$target\"" "$t/render"
       grep -Eq 'sha256: "[a-f0-9]{64}"' "$t/render" ;;
     *) ! grep -q end-poem "$t/render" || exit 1 ;;
   esac
