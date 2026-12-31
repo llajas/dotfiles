@@ -23,6 +23,19 @@ opLogin() {
   eval "$session"
 }
 
+opEnroll() {
+  emulate -L zsh
+  unsetopt xtrace
+  (( $# == 0 )) || { print -u2 'Use opEnroll without arguments.'; return 2; }
+  local src hook
+  src=$(command chezmoi source-path) || return 1
+  hook=$src/run_after_04_enroll_automation.sh
+  [[ $src == /* && -f $hook && ! -L $hook && -O $hook ]] || {
+    print -u2 'Check the enrollment hook in your chezmoi checkout.'; return 1
+  }
+  command bash "$hook" --enroll
+}
+
 creds() {
   [[ -n ${1-} && -n ${2-} ]] || return 2
   command op item get "$1" --fields "$2" --reveal
@@ -77,7 +90,8 @@ toolField() {
   local base=$HOME/.config/op short_host
   short_host=$(command hostname -s) || return 1
   [[ -n $short_host ]] || return 1
-  if [[ $short_host == mt-silver || -e $base/automation || -L $base/automation || -e $base/dotfiles || -L $base/dotfiles ]]; then
+  if [[ $short_host == mt-silver || -e $base/automation-required || -L $base/automation-required ||
+        -e $base/automation || -L $base/automation || -e $base/dotfiles || -L $base/dotfiles ]]; then
     case $id in
       '{{ .opIds.opencodeServer.uuid }}') item='{{ .dotfilesItems.opencodeServer }}' ;;
       '{{ .opIds.argocd.uuid }}') item='{{ .dotfilesItems.argocd }}' ;;
